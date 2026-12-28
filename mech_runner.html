@@ -1,0 +1,647 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#171c20">
+  <title>Dust Runner — Mech Loop</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: "Segoe UI", Arial, sans-serif;
+      background: #171c20;
+      color: #f2eadb;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      min-width: 320px;
+      min-height: 100vh;
+      margin: 0;
+      display: grid;
+      place-items: center;
+      padding: 22px;
+      background:
+        radial-gradient(ellipse at 50% 110%, #3b2920 0, transparent 55%),
+        #171c20;
+    }
+
+    .frame {
+      position: relative;
+      width: min(1200px, 100%);
+      overflow: hidden;
+      border: 1px solid #6f6658;
+      border-radius: 14px;
+      background: #d48b5d;
+      box-shadow: 0 28px 90px #080b0dbb, 0 0 0 5px #252a2d;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: min(72vh, 700px);
+      min-height: 440px;
+      background: #d48b5d;
+    }
+
+    .topbar {
+      position: absolute;
+      inset: 0 0 auto;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      padding: 22px 25px;
+      pointer-events: none;
+      background: linear-gradient(#171c20bb, transparent);
+    }
+
+    .identity { display: grid; gap: 5px; }
+    .eyebrow {
+      color: #f4bd77;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: .24em;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(18px, 3vw, 28px);
+      line-height: 1;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+      text-shadow: 0 2px 10px #111;
+    }
+
+    .readout {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 9px 12px;
+      border: 1px solid #ffffff35;
+      border-radius: 20px;
+      background: #10161999;
+      color: #cfe6bc;
+      font: 700 10px/1 "Consolas", monospace;
+      letter-spacing: .12em;
+    }
+
+    .led {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #86ed84;
+      box-shadow: 0 0 12px #79ff80;
+    }
+
+    .bottombar {
+      position: absolute;
+      inset: auto 0 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      padding: 15px 20px;
+      background: linear-gradient(transparent, #111719e8 30%);
+    }
+
+    .caption {
+      color: #f0d6b3;
+      font: 11px/1.4 "Consolas", monospace;
+      letter-spacing: .07em;
+      text-transform: uppercase;
+    }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+
+    button {
+      min-height: 34px;
+      padding: 0 13px;
+      border: 1px solid #858178;
+      border-radius: 5px;
+      background: #252b2c;
+      color: #f5ead7;
+      font: 700 10px "Segoe UI", sans-serif;
+      letter-spacing: .1em;
+      text-transform: uppercase;
+      cursor: pointer;
+    }
+
+    button:hover { background: #3a4240; border-color: #e5b673; }
+    button:focus-visible { outline: 2px solid #ffd28c; outline-offset: 2px; }
+    .primary { background: #a64d2d; border-color: #e28a56; }
+
+    @media (max-width: 640px) {
+      body { padding: 8px; }
+      .frame { border-radius: 8px; }
+      canvas { min-height: 420px; height: 74vh; }
+      .topbar { padding: 16px; }
+      .readout { font-size: 9px; padding: 8px; }
+      .bottombar { align-items: flex-end; padding: 12px; }
+      .caption { max-width: 120px; font-size: 9px; }
+      button { min-height: 32px; padding: 0 9px; font-size: 9px; }
+      .controls { gap: 6px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="frame" aria-label="Looping low-poly mech running animation">
+    <canvas id="scene" aria-label="A low-poly armored mech runs through a desert"></canvas>
+    <header class="topbar">
+      <div class="identity">
+        <div class="eyebrow">DUST OPERATIONS // 07</div>
+        <h1>Sandrunner</h1>
+      </div>
+      <div class="readout"><span class="led"></span><span id="status">RUN CYCLE // LIVE</span></div>
+    </header>
+    <footer class="bottombar">
+      <div class="caption">Biped assault platform &nbsp;·&nbsp; Desert patrol</div>
+      <div class="controls">
+        <button id="fire" aria-pressed="true">Cannons: On</button>
+        <button id="pause" class="primary">Pause</button>
+      </div>
+    </footer>
+  </main>
+  <script>
+    (() => {
+      "use strict";
+
+      const canvas = document.querySelector("#scene");
+      const ctx = canvas.getContext("2d");
+      const pauseButton = document.querySelector("#pause");
+      const fireButton = document.querySelector("#fire");
+      const status = document.querySelector("#status");
+      const TAU = Math.PI * 2;
+      const LOOP_SECONDS = 2.44;
+      const palette = {
+        outline: "#182126",
+        armor: "#707b61",
+        armorLight: "#a6a889",
+        armorBright: "#c4bd91",
+        armorShade: "#4e594f",
+        joint: "#252d30",
+        steel: "#667178",
+        brass: "#c28a48",
+        glow: "#54dcff",
+        glowLight: "#c8fbff",
+        red: "#e65b46"
+      };
+
+      let width = 0;
+      let height = 0;
+      let unit = 1;
+      let time = 0;
+      let lastTime = 0;
+      let paused = false;
+      let manualRender = false;
+      let firing = true;
+      let phase = 0;
+
+      const stones = Array.from({ length: 45 }, (_, i) => ({
+        x: ((i * 67.31) % 44) - 22,
+        y: 0.06 + ((i * 13) % 4) * 0.025,
+        r: 0.08 + ((i * 17) % 7) * 0.025,
+        shade: i % 2 ? "#a96d45" : "#d19a60"
+      }));
+      const farDunes = Array.from({ length: 8 }, (_, i) => ({
+        x: i * 8.5 - 29,
+        z: 2.8 + (i * 7 % 5) * 0.28,
+        w: 11 + (i * 5 % 7),
+        h: 1.4 + (i * 3 % 5) * 0.28
+      }));
+
+      function resize() {
+        const rect = canvas.getBoundingClientRect();
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        width = rect.width;
+        height = rect.height;
+        canvas.width = Math.round(width * dpr);
+        canvas.height = Math.round(height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        unit = Math.min(width / 15, height / 8.5);
+      }
+
+      function screen(x, y, z) {
+        return {
+          x: width * 0.51 + (x - y * 0.35) * unit,
+          y: height * 0.77 - z * unit + y * unit * 0.16
+        };
+      }
+
+      function polygon(points, fill, stroke = palette.outline, lineWidth = 1.2) {
+        const first = screen(points[0][0], points[0][1], points[0][2]);
+        ctx.beginPath();
+        ctx.moveTo(first.x, first.y);
+        for (let i = 1; i < points.length; i++) {
+          const p = screen(points[i][0], points[i][1], points[i][2]);
+          ctx.lineTo(p.x, p.y);
+        }
+        ctx.closePath();
+        ctx.fillStyle = fill;
+        ctx.fill();
+        if (stroke) {
+          ctx.lineWidth = lineWidth;
+          ctx.strokeStyle = stroke;
+          ctx.stroke();
+        }
+      }
+
+      function line3(a, b, color, lineWidth = 1) {
+        const p = screen(a[0], a[1], a[2]);
+        const q = screen(b[0], b[1], b[2]);
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(q.x, q.y);
+        ctx.lineWidth = lineWidth;
+        ctx.strokeStyle = color;
+        ctx.stroke();
+      }
+
+      function box(x, y, z, w, d, h, face, top = palette.armorLight, side = palette.armorShade) {
+        const x0 = x - w / 2, x1 = x + w / 2;
+        const y0 = y - d / 2, y1 = y + d / 2;
+        const z0 = z - h / 2, z1 = z + h / 2;
+        polygon([[x0,y1,z0],[x1,y1,z0],[x1,y1,z1],[x0,y1,z1]], face);
+        polygon([[x1,y0,z0],[x1,y1,z0],[x1,y1,z1],[x1,y0,z1]], side);
+        polygon([[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]], top);
+      }
+
+      function joint(x, y, z, radius, fill = palette.joint) {
+        const center = screen(x, y, z);
+        ctx.beginPath();
+        ctx.ellipse(center.x, center.y, radius * unit * .78, radius * unit * .83, 0, 0, TAU);
+        ctx.fillStyle = fill;
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = palette.outline;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(center.x - radius * unit * .12, center.y - radius * unit * .15,
+          radius * unit * .35, radius * unit * .35, 0, 0, TAU);
+        ctx.fillStyle = palette.steel;
+        ctx.fill();
+      }
+
+      function segment(a, b, y, thickness, fill, highlight = null) {
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const length = Math.hypot(dx, dz) || 1;
+        const px = -dz / length * thickness / 2;
+        const pz = dx / length * thickness / 2;
+        polygon([
+          [a.x + px, y, a.z + pz],
+          [b.x + px * .78, y, b.z + pz * .78],
+          [b.x - px * .78, y, b.z - pz * .78],
+          [a.x - px, y, a.z - pz]
+        ], fill);
+        if (highlight) {
+          const inset = screen(a.x + dx * .22 + px * .28, y + .018, a.z + dz * .22 + pz * .28);
+          const end = screen(a.x + dx * .68 + px * .28, y + .018, a.z + dz * .68 + pz * .28);
+          ctx.beginPath();
+          ctx.moveTo(inset.x, inset.y);
+          ctx.lineTo(end.x, end.y);
+          ctx.lineWidth = Math.max(2, thickness * unit * .11);
+          ctx.lineCap = "round";
+          ctx.strokeStyle = highlight;
+          ctx.stroke();
+          ctx.lineCap = "butt";
+        }
+      }
+
+      function bolt(x, y, z, radius = .045) {
+        const p = screen(x, y, z);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, Math.max(1.4, radius * unit), 0, TAU);
+        ctx.fillStyle = palette.brass;
+        ctx.fill();
+        ctx.strokeStyle = "#493726";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+
+      function drawBackdrop() {
+        const sky = ctx.createLinearGradient(0, 0, 0, height * .8);
+        sky.addColorStop(0, "#667c8d");
+        sky.addColorStop(.42, "#d59a72");
+        sky.addColorStop(1, "#f1b877");
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, width, height);
+
+        const sun = screen(6.8, -2, 6.4);
+        const halo = ctx.createRadialGradient(sun.x, sun.y, 4, sun.x, sun.y, unit * 1.35);
+        halo.addColorStop(0, "#ffe7b9c9");
+        halo.addColorStop(1, "#ffd59b00");
+        ctx.fillStyle = halo;
+        ctx.beginPath();
+        ctx.arc(sun.x, sun.y, unit * 1.35, 0, TAU);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(sun.x, sun.y, unit * .37, 0, TAU);
+        ctx.fillStyle = "#ffe6b9";
+        ctx.fill();
+
+        for (let i = 0; i < farDunes.length; i++) {
+          const dune = farDunes[i];
+          const drift = Math.sin(TAU * time / LOOP_SECONDS) * .20;
+          const x = dune.x - drift;
+          polygon([
+            [x - dune.w, 0, 2.55],
+            [x - dune.w * .52, 0, dune.z],
+            [x, 0, dune.z + dune.h],
+            [x + dune.w * .55, 0, dune.z],
+            [x + dune.w, 0, 2.55]
+          ], i % 2 ? "#bc7950" : "#c98658", null);
+        }
+
+        const horizon = height * .77 - 2.55 * unit;
+        const ground = ctx.createLinearGradient(0, horizon, 0, height);
+        ground.addColorStop(0, "#c98250");
+        ground.addColorStop(.55, "#bd7547");
+        ground.addColorStop(1, "#80503a");
+        ctx.fillStyle = ground;
+        ctx.fillRect(0, horizon, width, height - horizon);
+
+        for (let i = 0; i < 15; i++) {
+          const x = ((i * 149) % (width + 180)) - 90 +
+            Math.sin(TAU * time / LOOP_SECONDS + i * 1.3) * 18;
+          const y = horizon + 28 + (i * 37 % Math.max(80, height - horizon - 40));
+          const len = 18 + (i * 19 % 70);
+          ctx.strokeStyle = i % 3 ? "#edb37555" : "#573d3455";
+          ctx.lineWidth = i % 3 ? 1 : 2;
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          ctx.lineTo(x + len, y - 2 - (i % 4));
+          ctx.stroke();
+        }
+
+        for (const stone of stones) {
+          const worldX = stone.x + Math.sin(TAU * time / LOOP_SECONDS + stone.x) * .16;
+          const p = screen(worldX, .2, stone.y);
+          const size = stone.r * unit * 2;
+          polygon([
+            [worldX - stone.r, .2, stone.y],
+            [worldX - stone.r * .45, .2, stone.y + stone.r * .55],
+            [worldX + stone.r * .45, .2, stone.y + stone.r * .45],
+            [worldX + stone.r, .2, stone.y]
+          ], stone.shade, "#754c36", .7);
+          ctx.beginPath();
+          ctx.ellipse(p.x, p.y + 2, size, size * .28, 0, 0, TAU);
+          ctx.fillStyle = "#573a2b55";
+          ctx.fill();
+        }
+      }
+
+      function drawDust(x, y, z, intensity) {
+        for (let i = 0; i < 13; i++) {
+          const seed = i * 19.17;
+          const age = (Math.sin(TAU * time / LOOP_SECONDS * (1 + i % 3) + seed) + 1) / 2;
+          const px = x - age * (1.5 + i % 4 * .3) - .45;
+          const pz = z + age * (i % 2 ? .65 : .35) + Math.sin(seed) * .12;
+          const p = screen(px, y + (i % 3 - 1) * .13, pz);
+          const radius = (1 - age) * unit * (.09 + (i % 4) * .035);
+          ctx.globalAlpha = (1 - age) * intensity * .38;
+          ctx.fillStyle = i % 4 ? "#f3c184" : "#fff0ce";
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, radius, 0, TAU);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      function legPose(t, hipX, hipY, hipZ) {
+        const swing = Math.sin(t);
+        const lift = Math.max(0, Math.sin(t));
+        const thighAngle = swing * .55;
+        const kneeBend = lift * .95;
+        const thighLength = 1.28;
+        const shinLength = 1.18;
+        const knee = {
+          x: hipX + Math.sin(thighAngle) * thighLength,
+          z: hipZ - Math.cos(thighAngle) * thighLength
+        };
+        const shinAngle = thighAngle + kneeBend;
+        const ankle = {
+          x: knee.x + Math.sin(shinAngle) * shinLength,
+          z: knee.z - Math.cos(shinAngle) * shinLength
+        };
+        return { hip: { x: hipX, z: hipZ }, knee, ankle, swing, lift };
+      }
+
+      function drawLeg(pose, y, near) {
+        const armor = near ? "#758066" : "#596452";
+        const shin = near ? "#a1a184" : "#7c806c";
+        segment(pose.hip, pose.knee, y, .58, armor, near ? "#c1b98e" : "#92927a");
+        segment(pose.knee, pose.ankle, y, .43, shin, near ? "#d0c397" : "#a6a187");
+        joint(pose.hip.x, y, pose.hip.z, .31);
+        joint(pose.knee.x, y, pose.knee.z, .26, "#343c3d");
+        joint(pose.ankle.x, y, pose.ankle.z, .18, "#333a3a");
+
+        const footX = pose.ankle.x + .31;
+        const footZ = Math.max(.2, pose.ankle.z - .12);
+        box(footX, y, footZ, .96, .76, .38,
+          near ? "#303a3a" : "#252e30", "#65706b", "#1b2325");
+        box(footX + .16, y + .012, footZ + .23, .62, .65, .12,
+          near ? "#555e55" : "#424c48", "#92917b", "#303a37");
+        line3([footX + .20, y + .4, footZ + .27],
+          [footX + .54, y + .4, footZ + .27], palette.brass, 2);
+      }
+
+      function drawArm(t, y, near) {
+        const shoulder = { x: -.55, z: 4.25 };
+        const swing = Math.sin(t + Math.PI) * .32;
+        const elbow = {
+          x: shoulder.x + .26 + Math.sin(swing) * .82,
+          z: shoulder.z - .84 + Math.cos(swing) * .15
+        };
+        const wrist = {
+          x: elbow.x + .42 + Math.sin(swing - .1) * .62,
+          z: elbow.z - .72
+        };
+        const color = near ? "#6d7962" : "#56614f";
+        segment(shoulder, elbow, y, .55, color, "#b4ad83");
+        joint(shoulder.x, y, shoulder.z, .33);
+        joint(elbow.x, y, elbow.z, .25, "#30383a");
+        segment(elbow, wrist, y, .48, near ? "#a3a486" : "#777e6d", "#d0c397");
+        box(wrist.x + .03, y, wrist.z, .82, .68, .62, "#59656a", "#939992", "#384247");
+        box(wrist.x + .50, y, wrist.z + .08, .58, .49, .38, "#39454a", "#77817d", "#283034");
+        cylinderBarrel(wrist.x + .82, y, wrist.z + .08, .94, .19);
+      }
+
+      function cylinderBarrel(x, y, z, length, radius) {
+        box(x + length * .5, y, z, length, radius * 1.75, radius * 1.75,
+          "#344046", "#75817c", "#222b30");
+        const p = screen(x + length, y, z);
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y, radius * unit * .74, radius * unit * .80, 0, 0, TAU);
+        ctx.fillStyle = "#172126";
+        ctx.fill();
+        ctx.strokeStyle = "#9d9b83";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y, radius * unit * .42, radius * unit * .47, 0, 0, TAU);
+        ctx.fillStyle = palette.glow;
+        ctx.fill();
+      }
+
+      function drawMech() {
+        phase = (time * TAU / 1.22) % TAU;
+        const bounce = .06 + Math.abs(Math.sin(phase * 2)) * .14;
+        const torsoZ = 4.05 + bounce;
+
+        const shadow = screen(0, .05, .03);
+        ctx.beginPath();
+        ctx.ellipse(shadow.x, shadow.y, unit * 1.9, unit * .39, 0, 0, TAU);
+        ctx.fillStyle = "#392a2580";
+        ctx.fill();
+
+        const farT = phase + Math.PI;
+        const nearT = phase;
+        const farLeg = legPose(farT, -.22, -.79, 2.78 + bounce);
+        const nearLeg = legPose(nearT, -.22, .79, 2.78 + bounce);
+
+        drawLeg(farLeg, -.79, false);
+
+        drawArm(phase + Math.PI, -.86, false);
+        box(.02, -.04, torsoZ, 2.25, 1.66, 1.95,
+          "#626f59", "#a5a486", "#424d48");
+        box(.12, .01, torsoZ + .12, 1.72, 1.75, 1.18,
+          "#7b8467", "#c2bb8f", "#515d53");
+        box(.64, .01, torsoZ + .16, .60, 1.79, .76,
+          "#404c4c", "#8d9682", "#2b3539");
+        box(.82, .90, torsoZ + .18, .82, .20, .62,
+          "#9c9d7d", "#cfc298", "#626856");
+
+        for (let i = 0; i < 4; i++) {
+          box(-.42 + i * .24, .86, torsoZ - .12, .11, .08, .50,
+            "#283235", "#738077", "#20292c");
+        }
+
+        box(.30, .02, 5.42 + bounce, 1.50, 1.28, 1.02,
+          "#858a70", "#c6bd91", "#4b5754");
+        box(.89, .71, 5.45 + bounce, .30, .12, .37,
+          "#26383d", "#67756e", "#1e282c");
+        box(.95, .78, 5.47 + bounce, .13, .06, .18,
+          "#48c9e8", "#8ef2ff", "#26758b");
+        box(-.10, .70, 5.78 + bounce, .75, .15, .14,
+          "#343e40", "#869080", "#252e31");
+        joint(-.37, .82, 5.5 + bounce, .14, palette.red);
+
+        for (const y of [-.57, .57]) {
+          box(-.48, y, 5.18 + bounce, 1.23, .67, .52,
+            "#65715d", "#a8a789", "#404b47");
+          cylinderBarrel(.10, y, 5.20 + bounce, 1.62, .21);
+          box(-.70, y, 5.15 + bounce, .28, .83, .73,
+            "#424d4a", "#8a9077", "#303a3b");
+        }
+
+        for (const y of [-.66, .66]) {
+          box(-.24, y, 4.58 + bounce, .78, .16, .18,
+            "#2d3839", "#9b8455", "#252d30");
+          bolt(-.44, y + .1, torsoZ + .48);
+          bolt(.28, y + .1, torsoZ + .48);
+        }
+
+        drawArm(phase, .88, true);
+        drawLeg(nearLeg, .79, true);
+
+        for (let i = 0; i < 7; i++) {
+          const y = -.50 + i * .16;
+          bolt(.93, y, 5.04 + bounce, .038);
+        }
+
+        if (firing) drawPlasma();
+        drawDust(nearLeg.ankle.x, .8, .25, 1);
+        drawDust(farLeg.ankle.x, -.8, .25, .6);
+
+        const meterWidth = Math.min(190, width * .23);
+        const x = width - meterWidth - 24;
+        const y = 72;
+        ctx.fillStyle = "#151b1c88";
+        ctx.fillRect(x, y, meterWidth, 5);
+        ctx.fillStyle = "#f4b66c";
+        ctx.fillRect(x, y, meterWidth * (phase / TAU), 5);
+        ctx.fillStyle = "#f1d8b2";
+        ctx.font = "10px Consolas, monospace";
+        ctx.textAlign = "right";
+        ctx.fillText("GAIT CYCLE", width - 24, y - 8);
+        ctx.textAlign = "left";
+      }
+
+      function drawPlasma() {
+        const cadence = LOOP_SECONDS;
+        const shot = (time % cadence);
+        if (shot < .16 || shot > .82) return;
+        const travel = (shot - .16) / .66;
+        const x = 2.48 + travel * 6.8;
+        const z = 5.2 + Math.sin(travel * Math.PI) * .10;
+        const y = -.53;
+        const p = screen(x, y, z);
+        const radius = unit * (.09 + Math.sin(shot * 33) * .012);
+        const glow = ctx.createRadialGradient(p.x, p.y, 1, p.x, p.y, radius * 2.8);
+        glow.addColorStop(0, "#f6ffff");
+        glow.addColorStop(.2, "#70f4ff");
+        glow.addColorStop(.58, "#269aff99");
+        glow.addColorStop(1, "#1988ff00");
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, radius * 2.8, 0, TAU);
+        ctx.fill();
+        ctx.strokeStyle = "#75eaffaa";
+        ctx.lineWidth = Math.max(2, unit * .06);
+        ctx.beginPath();
+        ctx.moveTo(p.x - unit * .88, p.y + unit * .08);
+        ctx.lineTo(p.x - radius * .8, p.y);
+        ctx.stroke();
+      }
+
+      function render(now) {
+        if (!lastTime) lastTime = now;
+        const delta = Math.min((now - lastTime) / 1000, .05);
+        lastTime = now;
+        if (!paused && !manualRender) time += delta;
+        ctx.clearRect(0, 0, width, height);
+        drawBackdrop();
+        drawMech();
+        requestAnimationFrame(render);
+      }
+
+      window.mechRunnerExport = {
+        renderAt(seconds) {
+          manualRender = true;
+          time = ((seconds % LOOP_SECONDS) + LOOP_SECONDS) % LOOP_SECONDS;
+          ctx.clearRect(0, 0, width, height);
+          drawBackdrop();
+          drawMech();
+        },
+        resume() {
+          manualRender = false;
+          paused = false;
+          lastTime = 0;
+        }
+      };
+
+      pauseButton.addEventListener("click", () => {
+        paused = !paused;
+        pauseButton.textContent = paused ? "Resume" : "Pause";
+        status.textContent = paused ? "CYCLE // PAUSED" : "RUN CYCLE // LIVE";
+        document.querySelector(".led").style.background = paused ? "#e7a65e" : "#86ed84";
+      });
+
+      fireButton.addEventListener("click", () => {
+        firing = !firing;
+        fireButton.textContent = `Cannons: ${firing ? "On" : "Off"}`;
+        fireButton.setAttribute("aria-pressed", String(firing));
+      });
+
+      window.addEventListener("resize", resize);
+      resize();
+      requestAnimationFrame(render);
+    })();
+  </script>
+</body>
+</html>
